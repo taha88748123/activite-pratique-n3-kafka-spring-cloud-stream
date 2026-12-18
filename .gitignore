@@ -1,0 +1,30 @@
+# Build Maven
+target/
+*.jar
+*.war
+!.mvn/wrapper/maven-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+.classpath
+.project
+.settings/
+.apt_generated/
+.springBeans
+.sts4-cache/
+
+# Frontend / Node
+node_modules/
+dist/
+.angular/
+
+# Systeme / logs
+*.log
+.DS_Store
+Thumbs.db
+help.md
+HELP.md

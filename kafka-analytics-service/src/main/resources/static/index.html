@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kafka Analytics — Tableau de bord temps réel</title>
+    <style>
+        /* ================================================================
+           Styles autonomes (aucun CDN, aucune police externe)
+           ================================================================ */
+        :root {
+            --bg: #0b1120;
+            --bg-soft: #111a2e;
+            --card: #16213a;
+            --card-border: #24324f;
+            --text: #e6edf7;
+            --text-muted: #8fa3c0;
+            --accent: #6366f1;
+            --accent-soft: rgba(99, 102, 241, 0.15);
+            --green: #22c55e;
+            --orange: #f59e0b;
+            --red: #ef4444;
+            --cyan: #06b6d4;
+            --radius: 14px;
+            --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+            background:
+                radial-gradient(1100px 500px at 10% -10%, rgba(99, 102, 241, 0.22), transparent 60%),
+                radial-gradient(900px 420px at 100% 0%, rgba(6, 182, 212, 0.14), transparent 55%),
+                var(--bg);
+            color: var(--text);
+            line-height: 1.45;
+        }
+
+        .container {
+            max-width: 1280px;
+            margin: 0 auto;
+            padding: 26px 22px 40px;
+        }
+
+        /* ---------- En-tete ---------- */
+        header.top {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            margin-bottom: 22px;
+        }
+
+        .brand { display: flex; align-items: center; gap: 14px; }
+
+        .brand-logo {
+            width: 46px; height: 46px;
+            border-radius: 12px;
+            display: grid; place-items: center;
+            background: linear-gradient(135deg, #6366f1, #06b6d4);
+            font-weight: 800; font-size: 18px; color: #fff;
+            box-shadow: 0 6px 18px rgba(99, 102, 241, 0.45);
+            flex: 0 0 auto;
+        }
+
+        .brand h1 { margin: 0; font-size: 1.35rem; letter-spacing: 0.2px; }
+        .brand p { margin: 2px 0 0; color: var(--text-muted); font-size: 0.88rem; }
+
+        .sse-pill {
+            display: inline-flex; align-items: center; gap: 9px;
+            padding: 8px 14px;
+            border-radius: 999px;
+            border: 1px solid var(--card-border);
+            background: rgba(22, 33, 58, 0.85);
+            font-size: 0.86rem; font-weight: 600;
+            white-space: nowrap;
+        }
+
+        .dot {
+            width: 10px; height: 10px; border-radius: 50%;
+            background: var(--text-muted);
+            flex: 0 0 auto;
+        }
+
+        .sse-connected .dot { background: var(--green); animation: pulse 1.6s infinite; }
+        .sse-connected { border-color: rgba(34, 197, 94, 0.55); color: #bbf7d0; }
+        .sse-reconnecting .dot { background: var(--orange); animation: pulse 1.2s infinite; }
+        .sse-reconnecting { border-color: rgba(245, 158, 11, 0.55); color: #fde68a; }
+        .sse-polling .dot { background: var(--red); }
+        .sse-polling { border-color: rgba(239, 68, 68, 0.55); color: #fecaca; }
+
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55); }
+            70% { box-shadow: 0 0 0 8px rgba(34, 197, 94, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+        }
+
+        /* ---------- Cartes de statistiques ---------- */
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+            gap: 14px;
+            margin-bottom: 18px;
+        }
+
+        .stat-card {
+            background: linear-gradient(180deg, rgba(22, 33, 58, 0.96), rgba(17, 26, 46, 0.96));
+            border: 1px solid var(--card-border);
+            border-radius: var(--radius);
+            padding: 16px 18px;
+            box-shadow: var(--shadow);
+        }
+
+        .stat-label {
+            color: var(--text-muted);
+            font-size: 0.78rem;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            font-weight: 700;
+        }
+
+        .stat-value {
+            font-size: 1.75rem;
+            font-weight: 800;
+            margin-top: 4px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .stat-hint { color: var(--text-muted); font-size: 0.78rem; margin-top: 2px; }
+
+        /* ---------- Grille principale ---------- */
+        .grid-main {
+            display: grid;
+            grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
+            gap: 16px;
+            margin-bottom: 16px;
+        }
+
+        .grid-tables {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+            gap: 16px;
+        }
+
+        @media (max-width: 960px) {
+            .grid-main, .grid-tables { grid-template-columns: 1fr; }
+        }
+
+        .card {
+            background: rgba(22, 33, 58, 0.92);
+            border: 1px solid var(--card-border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            padding: 18px 20px;
+            min-width: 0;
+        }
+
+        .card h2 {
+            margin: 0 0 4px;
+            font-size: 1.02rem;
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        }
+
+        .card .sub { color: var(--text-muted); font-size: 0.8rem; margin: 0 0 14px; }
+
+        .tag {
+            font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+            padding: 3px 8px; border-radius: 999px;
+            background: var(--accent-soft); color: #c7d2fe;
+            border: 1px solid rgba(99, 102, 241, 0.35);
+            white-space: nowrap;
+        }
+
+        /* ---------- Barres par page ---------- */
+        .bars { display: flex; flex-direction: column; gap: 13px; }
+
+        .bar-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) 132px; gap: 12px; align-items: center; }
+
+        .bar-name { font-weight: 700; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        .bar-track {
+            position: relative;
+            height: 26px;
+            border-radius: 8px;
+            background: rgba(143, 163, 192, 0.12);
+            overflow: hidden;
+            border: 1px solid rgba(143, 163, 192, 0.12);
+        }
+
+        .bar-fill {
+            height: 100%;
+            width: 0%;
+            border-radius: 8px 4px 4px 8px;
+            background: linear-gradient(90deg, var(--bar-color, #6366f1), rgba(255, 255, 255, 0.25));
+            transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+            min-width: 0;
+        }
+
+        .bar-meta {
+            display: flex; align-items: baseline; justify-content: flex-end; gap: 8px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .bar-count { font-size: 1.15rem; font-weight: 800; min-width: 26px; text-align: right; }
+        .bar-count.zero { color: var(--text-muted); font-weight: 600; }
+        .bar-window { color: var(--text-muted); font-size: 0.72rem; white-space: nowrap; }
+
+        .bars-empty { color: var(--text-muted); font-size: 0.85rem; padding: 12px 0; }
+
+        /* ---------- Formulaire de publication ---------- */
+        .form-group { margin-bottom: 12px; }
+
+        label { display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 5px; font-weight: 600; }
+
+        select, input[type="text"] {
+            width: 100%;
+            padding: 10px 12px;
+            border-radius: 10px;
+            border: 1px solid var(--card-border);
+            background: #0d1528;
+            color: var(--text);
+            font-size: 0.92rem;
+            outline: none;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+
+        select:focus, input[type="text"]:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25);
+        }
+
+        button.primary {
+            width: 100%;
+            padding: 11px 14px;
+            border: none;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #6366f1, #4f46e5);
+            color: #fff;
+            font-weight: 700;
+            font-size: 0.94rem;
+            cursor: pointer;
+            transition: transform 0.12s, filter 0.2s, opacity 0.2s;
+        }
+
+        button.primary:hover { filter: brightness(1.1); }
+        button.primary:active { transform: translateY(1px); }
+        button.primary:disabled { opacity: 0.55; cursor: wait; }
+
+        .form-message {
+            margin-top: 10px;
+            min-height: 20px;
+            font-size: 0.82rem;
+            border-radius: 8px;
+            padding: 0;
+            transition: all 0.2s;
+        }
+
+        .form-message.ok { color: #bbf7d0; background: rgba(34, 197, 94, 0.1); border: 1px solid rgba(34, 197, 94, 0.35); padding: 8px 10px; }
+        .form-message.err { color: #fecaca; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.35); padding: 8px 10px; }
+
+        .pipeline-note {
+            margin-top: 14px;
+            padding: 10px 12px;
+            border-radius: 10px;
+            background: rgba(6, 182, 212, 0.08);
+            border: 1px dashed rgba(6, 182, 212, 0.35);
+            color: #a5f3fc;
+            font-size: 0.78rem;
+        }
+
+        /* ---------- Tableaux ---------- */
+        .table-wrap { max-height: 330px; overflow: auto; border-radius: 10px; border: 1px solid rgba(143, 163, 192, 0.14); }
+
+        table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+
+        thead th {
+            position: sticky; top: 0;
+            background: #131e36;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            font-size: 0.68rem;
+            text-align: left;
+            padding: 9px 10px;
+            border-bottom: 1px solid var(--card-border);
+            z-index: 1;
+        }
+
+        tbody td { padding: 8px 10px; border-bottom: 1px solid rgba(143, 163, 192, 0.09); vertical-align: middle; }
+        tbody tr:last-child td { border-bottom: none; }
+        tbody tr:hover { background: rgba(99, 102, 241, 0.06); }
+
+        td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+        .page-badge {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 2px 9px;
+            border-radius: 999px;
+            font-size: 0.75rem; font-weight: 700;
+            background: rgba(143, 163, 192, 0.14);
+            white-space: nowrap;
+        }
+
+        .page-badge::before {
+            content: ""; width: 7px; height: 7px; border-radius: 50%;
+            background: var(--badge-color, #94a3b8);
+        }
+
+        .empty-row { color: var(--text-muted); text-align: center; padding: 18px 10px !important; }
+
+        .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.76rem; color: var(--text-muted); }
+
+        footer.bottom {
+            margin-top: 22px;
+            color: var(--text-muted);
+            font-size: 0.78rem;
+            display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+        }
+
+        footer.bottom code {
+            background: rgba(143, 163, 192, 0.12);
+            padding: 1px 6px; border-radius: 6px;
+            font-size: 0.75rem;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+
+    <!-- ======================= EN-TETE ======================= -->
+    <header class="top">
+        <div class="brand">
+            <div class="brand-logo">KA</div>
+            <div>
+                <h1>Kafka Analytics — Tableau de bord temps réel</h1>
+                <p>Événements de navigation analysés par Kafka Streams · fenêtres de 5 secondes</p>
+            </div>
+        </div>
+        <div id="ssePill" class="sse-pill sse-polling" title="État de la connexion temps réel">
+            <span class="dot"></span>
+            <span id="sseText">Connexion…</span>
+        </div>
+    </header>
+
+    <!-- ======================= CARTES STATS ======================= -->
+    <section class="stats" aria-label="Indicateurs clés">
+        <div class="stat-card">
+            <div class="stat-label">Vues (dernière fenêtre)</div>
+            <div class="stat-value" id="statTotalWindow">0</div>
+            <div class="stat-hint">Somme des compteurs par page sur 5 s</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Pages actives</div>
+            <div class="stat-value" id="statActivePages">0</div>
+            <div class="stat-hint">Pages avec au moins une vue</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Événements en mémoire</div>
+            <div class="stat-value" id="statEvents">0</div>
+            <div class="stat-hint">Derniers PageEvent reçus par le consumer</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Dernière analyse</div>
+            <div class="stat-value" id="statLastUpdate" style="font-size: 1.35rem;">—</div>
+            <div class="stat-hint">Dernier résultat reçu du stream</div>
+        </div>
+    </section>
+
+    <!-- ======================= BARRES + FORMULAIRE ======================= -->
+    <section class="grid-main">
+        <div class="card">
+            <h2>
+                Vues par page
+                <span class="tag">Fenêtre tumbling 5 s</span>
+            </h2>
+            <p class="sub">Compteur temps réel calculé par Kafka Streams (<code>groupByKey → windowedBy(5s) → count</code>).</p>
+            <div id="bars" class="bars" aria-live="polite"></div>
+        </div>
+
+        <div class="card">
+            <h2>
+                Publier un événement
+                <span class="tag">StreamBridge</span>
+            </h2>
+            <p class="sub">Envoie un <code>PageEvent</code> sur le topic <code>page-events</code> via <code>POST /api/pages/publish</code>.</p>
+            <form id="publishForm" autocomplete="off">
+                <div class="form-group">
+                    <label for="pageSelect">Page</label>
+                    <select id="pageSelect" name="page" required>
+                        <option value="Accueil">Accueil</option>
+                        <option value="Produits">Produits</option>
+                        <option value="Contact">Contact</option>
+                        <option value="Panier">Panier</option>
+                        <option value="Blog">Blog</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="userIdInput">Utilisateur</label>
+                    <input id="userIdInput" name="userId" type="text" value="u1" maxlength="40" placeholder="ex. u1" required>
+                </div>
+                <button id="publishBtn" class="primary" type="submit">Publier l'événement</button>
+                <div id="formMessage" class="form-message" role="status" aria-live="polite"></div>
+            </form>
+            <div class="pipeline-note">
+                <strong>Pipeline :</strong> REST → <code>page-events</code> → Kafka Streams (comptage / 5 s) →
+                <code>page-analytics</code> → consumer → SSE → ce tableau de bord.
+            </div>
+        </div>
+    </section>
+
+    <!-- ======================= TABLEAUX ======================= -->
+    <section class="grid-tables">
+        <div class="card">
+            <h2>
+                Derniers événements de navigation
+                <span class="tag">page-events</span>
+            </h2>
+            <p class="sub">Événements reçus par <code>pageEventsConsumer</code> (<code>GET /api/pages/events</code>, rafraîchi toutes les 2 s).</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                    <tr>
+                        <th>Heure</th>
+                        <th>Page</th>
+                        <th>Utilisateur</th>
+                        <th>ID</th>
+                    </tr>
+                    </thead>
+                    <tbody id="eventsBody">
+                    <tr><td colspan="4" class="empty-row">Aucun événement reçu pour le moment…</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>
+                Historique des analyses
+                <span class="tag">page-analytics</span>
+            </h2>
+            <p class="sub">Derniers résultats <code>PageAnalytics</code> poussés par le flux SSE.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                    <tr>
+                        <th>Calculé à</th>
+                        <th>Page</th>
+                        <th class="num">Vues</th>
+                        <th>Fenêtre</th>
+                    </tr>
+                    </thead>
+                    <tbody id="historyBody">
+                    <tr><td colspan="4" class="empty-row">En attente des premiers résultats analytics…</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <footer class="bottom">
+        <span>Topics Kafka : <code>page-events</code> → <code>page-analytics</code> · Groupes : <code>page-events-consumer-group</code>, <code>page-analytics-dashboard-group</code></span>
+        <span>API : <a href="/swagger-ui.html" style="color:#a5b4fc;">Swagger UI</a> · <code>/api/analytics/stream</code> (SSE)</span>
+    </footer>
+</div>
+
+<script>
+    /* ====================================================================
+       Configuration et etat local du dashboard
+       ==================================================================== */
+    const KNOWN_PAGES = ["Accueil", "Produits", "Contact", "Panier", "Blog"];
+    const PAGE_COLORS = {
+        "Accueil": "#6366f1",
+        "Produits": "#22c55e",
+        "Contact": "#f59e0b",
+        "Panier": "#ef4444",
+        "Blog": "#06b6d4"
+    };
+    const FALLBACK_COLORS = ["#a855f7", "#ec4899", "#84cc16", "#f97316", "#14b8a6", "#eab308"];
+    const MAX_HISTORY = 100;
+    const MAX_HISTORY_ROWS = 30;
+    const MAX_EVENT_ROWS = 25;
+
+    const state = {
+        /** Map page -> dernier PageAnalytics */
+        latest: new Map(),
+        /** Historique (plus recent en premier) */
+        history: [],
+        /** Derniers PageEvent recus par le consumer */
+        events: [],
+        /** Derniere mise a jour analytics (ms) */
+        lastUpdate: null,
+        sseState: "polling"
+    };
+
+    /* ====================================================================
+       Utilitaires
+       ==================================================================== */
+    function colorForPage(page) {
+        if (PAGE_COLORS[page]) return PAGE_COLORS[page];
+        let hash = 0;
+        for (let i = 0; i < page.length; i++) hash = (hash * 31 + page.charCodeAt(i)) >>> 0;
+        return FALLBACK_COLORS[hash % FALLBACK_COLORS.length];
+    }
+
+    function formatTime(ms) {
+        if (ms === null || ms === undefined) return "—";
+        const d = new Date(ms);
+        if (isNaN(d.getTime())) return "—";
+        return d.toLocaleTimeString("fr-FR", { hour12: false });
+    }
+
+    function formatWindow(start, end) {
+        return formatTime(start) + " → " + formatTime(end);
+    }
+
+    function shortId(id) {
+        if (!id) return "—";
+        return id.length > 8 ? id.substring(0, 8) + "…" : id;
+    }
+
+    function escapeHtml(value) {
+        return String(value === null || value === undefined ? "" : value)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+    }
+
+    /* ====================================================================
+       Mise a jour de l'etat
+       ==================================================================== */
+
+    /** Conserve le resultat le plus recent pour une page (meme regle que AnalyticsStore cote serveur). */
+    function mergeLatest(analytics) {
+        if (!analytics || !analytics.page) return;
+        const current = state.latest.get(analytics.page);
+        if (!current) {
+            state.latest.set(analytics.page, analytics);
+            return;
+        }
+        if (analytics.windowEnd !== current.windowEnd) {
+            if (analytics.windowEnd > current.windowEnd) state.latest.set(analytics.page, analytics);
+        } else if (analytics.count >= current.count) {
+            state.latest.set(analytics.page, analytics);
+        }
+    }
+
+    function applyAnalytics(analytics) {
+        if (!analytics || !analytics.page) return;
+        mergeLatest(analytics);
+        state.history.unshift(analytics);
+        if (state.history.length > MAX_HISTORY) state.history.length = MAX_HISTORY;
+        state.lastUpdate = Date.now();
+        renderAll();
+    }
+
+    function applySnapshot(snapshot) {
+        if (!snapshot) return;
+        state.latest = new Map();
+        (snapshot.latest || []).forEach(a => { if (a && a.page) state.latest.set(a.page, a); });
+        state.history = Array.isArray(snapshot.history) ? snapshot.history.slice(0, MAX_HISTORY) : [];
+        if (state.history.length > 0) state.lastUpdate = Date.now();
+        renderAll();
+    }
+
+    /* ====================================================================
+       Rendu : barres par page
+       ==================================================================== */
+    function renderBars() {
+        const container = document.getElementById("bars");
+        const pages = KNOWN_PAGES.slice();
+        state.latest.forEach((_, page) => { if (!pages.includes(page)) pages.push(page); });
+
+        // Cree les lignes manquantes une seule fois pour conserver les transitions CSS.
+        pages.forEach(page => {
+            if (!container.querySelector('[data-page="' + CSS.escape(page) + '"]')) {
+                const row = document.createElement("div");
+                row.className = "bar-row";
+                row.dataset.page = page;
+                row.innerHTML =
+                    '<div class="bar-name" title="' + escapeHtml(page) + '">' + escapeHtml(page) + '</div>' +
+                    '<div class="bar-track"><div class="bar-fill" style="--bar-color:' + colorForPage(page) + '"></div></div>' +
+                    '<div class="bar-meta"><span class="bar-count zero">0</span><span class="bar-window">—</span></div>';
+                container.appendChild(row);
+            }
+        });
+
+        let maxCount = 0;
+        state.latest.forEach(a => { if (a.count > maxCount) maxCount = a.count; });
+
+        pages.forEach(page => {
+            const row = container.querySelector('[data-page="' + CSS.escape(page) + '"]');
+            if (!row) return;
+            const a = state.latest.get(page);
+            const count = a ? Number(a.count) || 0 : 0;
+            const fill = row.querySelector(".bar-fill");
+            const countEl = row.querySelector(".bar-count");
+            const windowEl = row.querySelector(".bar-window");
+            const ratio = maxCount > 0 ? (count / maxCount) : 0;
+            fill.style.width = count > 0 ? Math.max(6, Math.round(ratio * 100)) + "%" : "0%";
+            countEl.textContent = String(count);
+            countEl.classList.toggle("zero", count === 0);
+            windowEl.textContent = a ? formatWindow(a.windowStart, a.windowEnd) : "—";
+        });
+    }
+
+    /* ====================================================================
+       Rendu : statistiques
+       ==================================================================== */
+    function renderStats() {
+        let total = 0;
+        let active = 0;
+        state.latest.forEach(a => {
+            total += Number(a.count) || 0;
+            if ((Number(a.count) || 0) > 0) active++;
+        });
+        document.getElementById("statTotalWindow").textContent = String(total);
+        document.getElementById("statActivePages").textContent = String(active);
+        document.getElementById("statEvents").textContent = String(state.events.length);
+        document.getElementById("statLastUpdate").textContent = state.lastUpdate ? formatTime(state.lastUpdate) : "—";
+    }
+
+    /* ====================================================================
+       Rendu : historique analytics
+       ==================================================================== */
+    function renderHistory() {
+        const body = document.getElementById("historyBody");
+        if (!state.history.length) {
+            body.innerHTML = '<tr><td colspan="4" class="empty-row">En attente des premiers résultats analytics…</td></tr>';
+            return;
+        }
+        const rows = state.history.slice(0, MAX_HISTORY_ROWS).map(a =>
+            '<tr>' +
+            '<td>' + escapeHtml(formatTime(a.timestamp)) + '</td>' +
+            '<td><span class="page-badge" style="--badge-color:' + colorForPage(a.page) + '">' + escapeHtml(a.page) + '</span></td>' +
+            '<td class="num"><strong>' + (Number(a.count) || 0) + '</strong></td>' +
+            '<td class="mono">' + escapeHtml(formatWindow(a.windowStart, a.windowEnd)) + '</td>' +
+            '</tr>'
+        );
+        body.innerHTML = rows.join("");
+    }
+
+    /* ====================================================================
+       Rendu : derniers evenements
+       ==================================================================== */
+    function renderEvents() {
+        const body = document.getElementById("eventsBody");
+        if (!state.events.length) {
+            body.innerHTML = '<tr><td colspan="4" class="empty-row">Aucun événement reçu pour le moment…</td></tr>';
+            return;
+        }
+        const rows = state.events.slice(0, MAX_EVENT_ROWS).map(e =>
+            '<tr>' +
+            '<td>' + escapeHtml(formatTime(e.timestamp)) + '</td>' +
+            '<td><span class="page-badge" style="--badge-color:' + colorForPage(e.page) + '">' + escapeHtml(e.page) + '</span></td>' +
+            '<td>' + escapeHtml(e.userId || "anonyme") + '</td>' +
+            '<td class="mono" title="' + escapeHtml(e.id) + '">' + escapeHtml(shortId(e.id)) + '</td>' +
+            '</tr>'
+        );
+        body.innerHTML = rows.join("");
+    }
+
+    function renderAll() {
+        renderBars();
+        renderStats();
+        renderHistory();
+        renderEvents();
+    }
+
+    /* ====================================================================
+       Indicateur de connexion SSE
+       ==================================================================== */
+    function setSseState(mode, text) {
+        state.sseState = mode;
+        const pill = document.getElementById("ssePill");
+        pill.classList.remove("sse-connected", "sse-reconnecting", "sse-polling");
+        pill.classList.add("sse-" + mode);
+        document.getElementById("sseText").textContent = text;
+    }
+
+    /* ====================================================================
+       Chargements HTTP (evenements + fallback polling)
+       ==================================================================== */
+    async function loadEvents() {
+        try {
+            const response = await fetch("/api/pages/events?limit=50", { cache: "no-store" });
+            if (!response.ok) return;
+            const events = await response.json();
+            state.events = Array.isArray(events) ? events : [];
+            renderStats();
+            renderEvents();
+        } catch (e) {
+            /* serveur momentanement indisponible : on reessaiera au prochain cycle */
+        }
+    }
+
+    let fallbackTimer = null;
+
+    async function pollAnalyticsOnce() {
+        try {
+            const [latestRes, historyRes] = await Promise.all([
+                fetch("/api/analytics/latest", { cache: "no-store" }),
+                fetch("/api/analytics/history?limit=" + MAX_HISTORY, { cache: "no-store" })
+            ]);
+            if (latestRes.ok) {
+                const latest = await latestRes.json();
+                state.latest = new Map();
+                (Array.isArray(latest) ? latest : []).forEach(a => { if (a && a.page) state.latest.set(a.page, a); });
+            }
+            if (historyRes.ok) {
+                const history = await historyRes.json();
+                state.history = Array.isArray(history) ? history.slice(0, MAX_HISTORY) : [];
+            }
+            if (state.history.length > 0) state.lastUpdate = Date.now();
+            renderAll();
+        } catch (e) {
+            /* on reessaiera */
+        }
+    }
+
+    function startFallbackPolling() {
+        if (fallbackTimer !== null) return;
+        pollAnalyticsOnce();
+        fallbackTimer = setInterval(pollAnalyticsOnce, 2000);
+    }
+
+    function stopFallbackPolling() {
+        if (fallbackTimer !== null) {
+            clearInterval(fallbackTimer);
+            fallbackTimer = null;
+        }
+    }
+
+    /* ====================================================================
+       Connexion SSE (avec reconnexion automatique native + fallback polling)
+       ==================================================================== */
+    function connectSse() {
+        if (!("EventSource" in window)) {
+            setSseState("polling", "SSE indisponible — mode polling");
+            startFallbackPolling();
+            return;
+        }
+        setSseState("reconnecting", "Connexion au flux SSE…");
+        const source = new EventSource("/api/analytics/stream");
+
+        source.onopen = function () {
+            setSseState("connected", "Connecté (SSE)");
+            stopFallbackPolling();
+        };
+
+        source.addEventListener("snapshot", function (event) {
+            try {
+                applySnapshot(JSON.parse(event.data));
+            } catch (e) {
+                console.warn("Snapshot SSE invalide", e);
+            }
+        });
+
+        source.addEventListener("analytics", function (event) {
+            try {
+                applyAnalytics(JSON.parse(event.data));
+            } catch (e) {
+                console.warn("Événement analytics SSE invalide", e);
+            }
+        });
+
+        source.onerror = function () {
+            // EventSource retente automatiquement ; en attendant, on bascule sur le polling REST.
+            if (state.sseState !== "polling") {
+                setSseState("reconnecting", "SSE interrompu — reconnexion…");
+            }
+            startFallbackPolling();
+        };
+    }
+
+    /* ====================================================================
+       Formulaire de publication d'un PageEvent
+       ==================================================================== */
+    function showFormMessage(kind, text) {
+        const el = document.getElementById("formMessage");
+        el.className = "form-message " + kind;
+        el.textContent = text;
+    }
+
+    document.getElementById("publishForm").addEventListener("submit", async function (event) {
+        event.preventDefault();
+        const page = document.getElementById("pageSelect").value;
+        const userId = document.getElementById("userIdInput").value.trim() || "anonyme";
+        const button = document.getElementById("publishBtn");
+        button.disabled = true;
+        showFormMessage("", "");
+        try {
+            const response = await fetch("/api/pages/publish", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ page: page, userId: userId })
+            });
+            if (response.status === 201 || response.ok) {
+                const published = await response.json();
+                showFormMessage("ok", "Événement publié : " + published.page + " (utilisateur " + published.userId + ")");
+                setTimeout(loadEvents, 400);
+                setTimeout(loadEvents, 1200);
+            } else if (response.status === 400) {
+                showFormMessage("err", "Requête invalide : la page est obligatoire.");
+            } else if (response.status === 503) {
+                showFormMessage("err", "Kafka indisponible : le message n'a pas pu être publié.");
+            } else {
+                showFormMessage("err", "Erreur HTTP " + response.status + " lors de la publication.");
+            }
+        } catch (e) {
+            showFormMessage("err", "Impossible de contacter le serveur (" + e.message + ").");
+        } finally {
+            button.disabled = false;
+        }
+    });
+
+    /* ====================================================================
+       Demarrage
+       ==================================================================== */
+    (function init() {
+        renderAll();
+        // Chargement initial (utile avant l'ouverture du SSE ou en mode polling)
+        loadEvents();
+        pollAnalyticsOnce();
+        connectSse();
+        setInterval(loadEvents, 2000);
+    })();
+</script>
+</body>
+</html>
